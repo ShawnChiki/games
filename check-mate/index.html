@@ -417,37 +417,48 @@ const PeerRoom = (() => {
   const load = () => lib || (lib = new Promise((res, rej) => { if (window.Peer) return res(); const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js'; sc.onload = res; sc.onerror = () => { lib = null; rej(new Error('load')); }; document.head.append(sc); }));
   function join(name, host) {
     return new Promise(async (resolve, reject) => {
-      const h = { peers: [], fx: [], conn: [] }; let myP = null, theirs = null, dc = null, closed = false, peer = null, ready = false;
+      const h = { peers: [], fx: [], conn: [] }; let myP = null, theirs = null, dc = null, closed = false, peer = null, ready = false, dialT = 0, lastDial = 0;
       const tellPeers = () => h.peers.forEach(f => f({ peers: theirs ? [{ sameTab: false, kind: 'viewer', presence: theirs }] : [] }));
       const send = m => { if (dc && dc.open) try { dc.send(m); } catch (e) {} };
+      const up = () => !closed && peer && !peer.destroyed;
+      const revive = () => { if (up() && peer.disconnected) try { peer.reconnect(); } catch (e) {} };   // phones drop the matchmaker socket when the screen sleeps or you switch apps
       const wire = c => {
         if (dc && dc !== c) try { dc.close(); } catch (e) {}
-        dc = c;
-        c.on('open', () => send({ t: 'p', p: myP }));
-        c.on('data', m => { if (!m || typeof m !== 'object') return; if (m.t === 'p') { theirs = m.p; tellPeers(); } else if (m.t === 'fx') h.fx.forEach(f => f({ sameTab: false, data: m.d })); });
-        c.on('close', () => { if (dc !== c) return; dc = null; theirs = null; tellPeers(); if (!host && !closed) setTimeout(dial, 1500); });
-        c.on('error', () => {});
+        dc = c; clearTimeout(dialT);
+        if (!host) dialT = setTimeout(() => { if (dc === c && !c.open) { try { c.close(); } catch (e) {} dc = null; dial(); } }, 9000);   // a stuck attempt gets retried
+        c.on('open', () => { if (dc !== c) return; clearTimeout(dialT); PeerRoom.note = ''; send({ t: 'p', p: myP }); });
+        c.on('data', m => { if (dc !== c || !m || typeof m !== 'object') return; if (m.t === 'p') { theirs = m.p; tellPeers(); } else if (m.t === 'fx') h.fx.forEach(f => f({ sameTab: false, data: m.d })); });
+        const drop = () => { if (dc !== c) return; dc = null; if (theirs) { theirs = null; tellPeers(); } if (!host) setTimeout(dial, 1200); };
+        c.on('close', drop); c.on('error', drop);
       };
-      const dial = () => { if (closed || !peer || peer.destroyed || (dc && dc.open)) return; if (peer.disconnected) { try { peer.reconnect(); } catch (e) {} return; } wire(peer.connect(PRE + name, { reliable: true, serialization: 'json' })); };
+      const dial = () => {
+        if (host || !up() || (dc && (dc.open || performance.now() - lastDial < 8000))) return;
+        if (peer.disconnected) { revive(); return; }
+        lastDial = performance.now(); wire(peer.connect(PRE + name, { reliable: true }));
+      };
       try { await load(); } catch (e) { return reject({ code: 'no internet' }); }
-      const opts = { debug: 0, config: { iceServers: window.CHIKI_TURN || [{ urls: 'stun:stun.l.google.com:19302' }] } };
+      const opts = { debug: 1, config: { iceServers: window.CHIKI_TURN || [{ urls: 'stun:stun.l.google.com:19302' }] } };
       peer = host ? new window.Peer(PRE + name, opts) : new window.Peer(opts);
       const R = {
         presence: p => { myP = p; send({ t: 'p', p }); return Promise.resolve(); },
         emit: (t, d) => { send({ t: 'fx', d }); return Promise.resolve(); },
         on: (t, f) => { if (t === 'fx') h.fx.push(f); }, onPeers: f => h.peers.push(f), onConnection: f => h.conn.push(f),
-        leave: () => { closed = true; try { peer.destroy(); } catch (e) {} return Promise.resolve(); }
+        leave: () => { closed = true; clearInterval(wd); document.removeEventListener('visibilitychange', vis); try { peer.destroy(); } catch (e) {} return Promise.resolve(); }
       };
-      peer.on('open', () => { h.conn.forEach(f => f(true)); if (!ready) { ready = true; resolve(R); } if (!host) dial(); });
+      const wd = setInterval(() => { if (!up()) return; revive(); if (!host && !(dc && dc.open)) dial(); }, 2500);
+      const vis = () => { if (!document.hidden) { revive(); if (!host) { lastDial = 0; dial(); } } };
+      document.addEventListener('visibilitychange', vis);
+      peer.on('open', () => { h.conn.forEach(f => f(true)); if (!ready) { ready = true; resolve(R); } if (!host) { lastDial = 0; dial(); } });
       peer.on('connection', c => { if (host) wire(c); else c.close(); });
-      peer.on('disconnected', () => { h.conn.forEach(f => f(false)); if (!closed) setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch (e) {} }, 1500); });
+      peer.on('disconnected', () => { PeerRoom.note = 'matchmaker dropped, reconnecting'; h.conn.forEach(f => f(false)); });
       peer.on('error', e => {
-        if (!ready) { closed = true; try { peer.destroy(); } catch (_) {} return reject({ code: e.type === 'unavailable-id' ? 'that code is busy' : e.type }); }
-        if (e.type === 'peer-unavailable' && !host && !closed) setTimeout(dial, 2500);
+        if (!ready) { closed = true; clearInterval(wd); document.removeEventListener('visibilitychange', vis); try { peer.destroy(); } catch (_) {} return reject({ code: e.type === 'unavailable-id' ? 'that code is busy, make a new room' : e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error' ? "can't reach the matchmaker" : e.type }); }
+        PeerRoom.note = e.type === 'peer-unavailable' ? 'not found yet' : e.type;
+        if (e.type === 'peer-unavailable' && !host) { if (dc && !dc.open) { const c = dc; dc = null; try { c.close(); } catch (_) {} } lastDial = 0; setTimeout(dial, 2000); }
       });
     });
   }
-  return { join };
+  const api = { join, note: '' }; return api;
 })();
 const tryUse = () => { if (roomP) return; roomP = window.claude && claude.use ? claude.use('room').then(r => (roomNS = r)).catch(() => null) : Promise.resolve(roomNS = PeerRoom); };
 tryUse();
@@ -1882,7 +1893,12 @@ async function enterRoom(c, host) {
   R.on('fx', msg => { if (!msg.sameTab) handleFx(msg.data); });
   R.onConnection(ok => { connOk = ok; renderBars(); });
   publish(); renderLobby(); show('lobby');
-  setTimeout(() => { if (online && !other && screen === 'lobby') $('#lobMsg').textContent = host ? 'Waiting for ' + otherName(me) + ' to join with this code…' : 'Nobody here yet — double-check the code.'; }, 4000);
+  const t0 = Date.now(), lobT = setInterval(() => {
+    if (!online || other || screen !== 'lobby') { if (!online || screen !== 'lobby') clearInterval(lobT); return; }
+    if (Date.now() - t0 < 4000) return;
+    const n = roomNS === PeerRoom && PeerRoom.note ? ' (' + PeerRoom.note + ')' : '';
+    $('#lobMsg').textContent = host ? 'Waiting for ' + otherName(me) + ' to join with code ' + c + '. Keep this screen open.' + n : 'Looking for the room ' + c + '… Keep the game open on both phones.' + n;
+  }, 1000);
 }
 function onPeers(list) {
   const others = list.filter(p => !p.sameTab && p.kind === 'viewer');
