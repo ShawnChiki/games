@@ -20,11 +20,11 @@ body{background:#fff;color:#111;font:600 24px/1.2 Fredoka,system-ui,sans-serif;t
 button{font:inherit;border:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 button:focus-visible{outline:4px solid #111;outline-offset:-8px}
 #home{min-height:100%;display:flex;flex-direction:column}
-#polite{display:flex;padding-top:env(safe-area-inset-top,0px);background:#111}
-#polite button{flex:1;min-height:60px;background:#111;color:#fff;font-family:Fredoka,"Noto Sans Thai Looped",Thonburi,sans-serif}
-#polite [aria-pressed=true]{background:#fff;color:#111}
+#polite{display:flex;gap:10px;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 10px;background:#fff}
+#polite button{flex:1;min-height:56px;background:none;color:#666;border:5px solid transparent;border-radius:999px;font-family:Fredoka,"Noto Sans Thai Looped",Thonburi,sans-serif}
+#polite [aria-pressed=true]{background:#ffd400;color:#111;border-color:#111}
 #polite button:focus-visible{outline-color:#0038c7}
-#list{flex:1;display:grid;grid-auto-rows:minmax(120px,1fr)}
+#list{flex:1;display:grid;grid-auto-rows:minmax(100px,1fr)}
 #list button{text-align:left;font-size:clamp(26px,7.5vw,44px);padding-block:20px;padding-left:max(6vw,20px,env(safe-area-inset-left,0px));padding-right:max(6vw,20px,env(safe-area-inset-right,0px))}
 .c0{background:#ffd400;color:#111}
 .c1{background:#0038c7;color:#fff}
@@ -58,6 +58,7 @@ button:focus-visible{outline:4px solid #111;outline-offset:-8px}
 const messages = [
   ["No pork, no beef, no chicken?", ["ไม่ใส่หมู", "ไม่ใส่เนื้อ", "ไม่ใส่ไก่", "ได้ไหมคะ"]],
   ["No milk, no sugar", ["ไม่ใส่นม", "ไม่ใส่", "น้ำตาลค่ะ"]],
+  ["Buddhist vegetarian food (jay)?", ["มีอาหารเจ", "ไหมคะ"]],
   ["Seafood OK, eggs OK", ["อาหารทะเล", "กินได้", "ไข่กินได้ค่ะ"]],
   ["Thank you, you are beautiful!", ["ขอบคุณค่ะ", "คุณสวย", "มากค่ะ"]],
   ["What areas are cool nearby?", ["แถวนี้", "มีย่านไหน", "น่าเที่ยว", "บ้างคะ"]],
