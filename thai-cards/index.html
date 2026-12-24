@@ -37,6 +37,24 @@ button:focus-visible{outline:4px solid #111;outline-offset:-8px}
 #thai span{display:inline-block;white-space:nowrap;margin-inline:.12em}
 #back{flex:none;align-self:center;width:96px;height:96px;padding:0;border-radius:50%;background:none}
 #back svg{display:block;width:100%;height:100%}
+#ask{flex:none;background:#111;color:#fff;min-height:100px;text-align:left;font-size:clamp(26px,7.5vw,44px);padding:20px max(6vw,20px) calc(20px + env(safe-area-inset-bottom,0px))}
+#ask:focus-visible{outline-color:#ffd400}
+#box{position:fixed;inset:0;overflow-y:auto;background:#fff;padding:max(16px,env(safe-area-inset-top,0px)) 16px max(24px,env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:12px}
+#box header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#box h1{font-size:30px;line-height:1.1;margin:0}
+#shut{flex:none;width:64px;height:64px;padding:0;background:none;border-radius:50%}
+#shut svg{display:block;width:100%;height:100%}
+#shut:focus-visible{outline-offset:0}
+#wish{font:500 20px/1.35 system-ui,sans-serif;width:100%;min-height:96px;padding:12px;border:4px solid #111;border-radius:16px;background:#fff;color:#111;resize:none}
+#wish:focus{outline:4px solid #ffd400}
+#box .go{min-height:60px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:16px;padding:12px 16px;text-align:center;text-decoration:none;font-size:22px}
+#box .go:disabled,#box .go[aria-disabled=true]{background:#ddd;color:#666}
+#box p{font:500 16px/1.4 system-ui,sans-serif;margin:0;color:#333}
+#wishes{list-style:none;margin:0;padding:0}
+#wishes li{display:flex;align-items:center;gap:8px;border-top:2px solid #111;font:500 18px/1.35 system-ui,sans-serif}
+#wishes span{flex:1;overflow-wrap:anywhere;padding-block:10px}
+#wishes small{color:#00693e;font-weight:700;font-size:14px}
+#wishes button{flex:none;width:48px;height:48px;padding:0;background:none;color:#d0112b;font-size:30px}
 </style>
 
 </head>
@@ -44,7 +62,18 @@ button:focus-visible{outline:4px solid #111;outline-offset:-8px}
 <main id="home">
   <div id="polite" role="group" aria-label="Polite ending"><button id="ka">ka ค่ะ</button><button id="krub">krub ครับ</button></div>
   <div id="list"></div>
+  <button id="ask">Ask for a new button</button>
 </main>
+<section id="box" hidden aria-labelledby="boxTitle">
+  <header><h1 id="boxTitle">What do you want to say?</h1>
+  <button id="shut" aria-label="Back to my messages"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="45" fill="#ffd400" stroke="#111" stroke-width="5"/><ellipse cx="35" cy="40" rx="5.5" ry="8" fill="#111"/><ellipse cx="65" cy="40" rx="5.5" ry="8" fill="#111"/><path d="M26 58q24 29 48 0" fill="none" stroke="#111" stroke-width="6" stroke-linecap="round"/></svg></button></header>
+  <textarea id="wish" aria-labelledby="boxTitle" maxlength="300" placeholder="Type it in English"></textarea>
+  <button id="add" class="go c1">Add to my list</button>
+  <a id="now" class="go c0" target="_blank" rel="noopener">Need it now? Google Translate</a>
+  <ul id="wishes"></ul>
+  <button id="send" class="go c3">Send my list to Shawn</button>
+  <p id="note" role="status"></p>
+</section>
 <section id="card" hidden>
   <div id="stage"><div id="thai" lang="th"></div></div>
   <button id="back" aria-label="Back to my messages">
@@ -64,6 +93,8 @@ const messages = [
   ["Very little spice", ["ขอเผ็ด", "นิดเดียวค่ะ"]],
   ["Buddhist vegetarian food (jay)?", ["มีอาหารเจ", "ไหมคะ"]],
   ["Seafood OK, eggs OK", ["อาหารทะเล", "กินได้", "ไข่กินได้ค่ะ"]],
+  ["1 extra egg", ["ขอเพิ่มไข่", "1 ฟองค่ะ"]],
+  ["2 extra eggs", ["ขอเพิ่มไข่", "2 ฟองค่ะ"]],
   ["Bubbly soda water, please", ["ขอ", "น้ำโซดา", "หน่อยค่ะ"]],
   ["I don't know what to order, but I trust you", ["ไม่รู้จะ", "สั่งอะไรดี", "เชื่อใจคุณ", "ช่วยเลือก", "ให้หน่อยค่ะ"]],
   ["Very delicious, thank you!", ["อร่อย", "มากค่ะ", "ขอบคุณค่ะ"]],
@@ -120,13 +151,80 @@ function hide() {
 }
 messages.forEach(([en], i) => {
   const b = document.createElement("button");
-  b.className = "c" + i % 4 + (en.length > 10 ? " wide" : ""); // short ones sit side by side
+  b.className = "c" + i % 4 + (en.length > 12 ? " wide" : ""); // short ones sit side by side
   b.textContent = en;
   b.onclick = () => show(i, b);
   list.append(b);
 });
 back.onclick = hide;
 addEventListener("keydown", e => { if (e.key === "Escape" && !card.hidden) hide(); });
+
+// Suggestion box: ideas wait on this phone, then go to Shawn through the share sheet (Messages).
+const box = $("box"), wish = $("wish"), send = $("send"), note = $("note"), now = $("now");
+let wishes = [];
+try {
+  const w = JSON.parse(localStorage.getItem("thai-wishes"));
+  if (Array.isArray(w)) wishes = w.filter(x => x && typeof x.text === "string");
+  wish.value = localStorage.getItem("thai-wish-draft") || "";
+} catch {}
+const keep = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+function draft() {
+  const t = wish.value.trim();
+  keep("thai-wish-draft", wish.value);
+  $("add").disabled = !t;
+  now.setAttribute("aria-disabled", !t);
+  if (t) now.href = "https://translate.google.com/?sl=en&tl=th&op=translate&text=" + encodeURIComponent(t);
+  else now.removeAttribute("href");
+}
+function drawWishes() {
+  keep("thai-wishes", JSON.stringify(wishes));
+  $("wishes").replaceChildren(...wishes.map(w => {
+    const li = document.createElement("li"), s = document.createElement("span"), x = document.createElement("button");
+    s.textContent = w.text;
+    li.append(s);
+    if (w.sent) { const m = document.createElement("small"); m.textContent = "Shared"; li.append(m); }
+    x.textContent = "\u00d7";
+    x.setAttribute("aria-label", "Remove " + w.text);
+    x.onclick = () => { wishes = wishes.filter(o => o !== w); drawWishes(); };
+    li.append(x);
+    return li;
+  }));
+  send.hidden = !wishes.some(w => !w.sent);
+}
+function addWish() {
+  const t = wish.value.trim();
+  if (!t) return;
+  wishes.push({ text: t, sent: false });
+  wish.value = "";
+  note.textContent = "";
+  draft(); drawWishes();
+}
+$("add").onclick = addWish;
+wish.oninput = draft;
+send.onclick = async () => {
+  addWish(); // include anything still in the box
+  const batch = wishes.filter(w => !w.sent);
+  const text = "New buttons for Eliza's Thai Cards:\n" + batch.map(w => "- " + w.text).join("\n");
+  if (!navigator.share) {
+    note.textContent = "Pick Shawn in Messages, then press send.";
+    location.href = "sms:?&body=" + encodeURIComponent(text);
+    return;
+  }
+  try {
+    await navigator.share({ text });
+    batch.forEach(w => { w.sent = true; });
+    note.textContent = "Shared! The new buttons show up here after Shawn's next update.";
+    drawWishes();
+  } catch (e) {
+    note.textContent = e.name === "AbortError" ? "Not sent yet. Your list is still here." : "That didn't work. Your list is still here, so try again.";
+  }
+};
+$("ask").onclick = () => { box.hidden = false; home.inert = true; note.textContent = ""; box.scrollTop = 0; wish.focus(); };
+const shutBox = () => { box.hidden = true; home.inert = false; $("ask").focus({ preventScroll: true }); };
+$("shut").onclick = shutBox;
+addEventListener("keydown", e => { if (e.key === "Escape" && !box.hidden) shutBox(); });
+draft(); drawWishes();
+
 const fitWatch = new ResizeObserver(fit);
 fitWatch.observe(stage);
 document.fonts?.addEventListener("loadingdone", fit);
